@@ -88,11 +88,37 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
         if (request.getCurrentPeriodEnd() != null) {
             subscription.setCurrentPeriodEnd(request.getCurrentPeriodEnd());
+        } else if (needsPeriodExtension(subscription)) {
+            // Admin changed status to ACTIVE/TRIALING but did not supply a new period end.
+            // Auto-extend so ensureSubscriptionUsable() won't immediately expire it.
+            LocalDateTime newEnd = LocalDateTime.now().plusYears(1);
+            subscription.setCurrentPeriodEnd(newEnd);
+            if (subscription.getStatus() == SubscriptionStatus.TRIALING) {
+                subscription.setTrialEnd(newEnd);
+            }
         }
         StoreSubscription saved = subscriptionRepository.save(subscription);
         auditLogService.record(saved.getStore(), actor, "SUBSCRIPTION_UPDATED", "SUBSCRIPTION", saved.getId(),
                 "Plan=" + saved.getPlan() + ", status=" + saved.getStatus());
         return SubscriptionMapper.toDTO(saved);
+    }
+
+    /**
+     * Returns true when the subscription's current period has already ended but
+     * the admin is setting it to an active/trial status.  Without extending the
+     * period, the very next {@code ensureSubscriptionUsable} call would flip it
+     * back to EXPIRED.
+     */
+    private boolean needsPeriodExtension(StoreSubscription subscription) {
+        if (subscription.getStatus() != SubscriptionStatus.ACTIVE
+                && subscription.getStatus() != SubscriptionStatus.TRIALING) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (subscription.getStatus() == SubscriptionStatus.TRIALING) {
+            return subscription.getTrialEnd() != null && now.isAfter(subscription.getTrialEnd());
+        }
+        return subscription.getCurrentPeriodEnd() != null && now.isAfter(subscription.getCurrentPeriodEnd());
     }
 
     @Override
