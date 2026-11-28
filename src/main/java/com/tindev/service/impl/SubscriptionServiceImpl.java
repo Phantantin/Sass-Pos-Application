@@ -88,6 +88,9 @@ public class SubscriptionServiceImpl implements SubscriptionService {
         }
         if (request.getCurrentPeriodEnd() != null) {
             subscription.setCurrentPeriodEnd(request.getCurrentPeriodEnd());
+            if (subscription.getStatus() == SubscriptionStatus.TRIALING && request.getTrialEnd() == null) {
+                subscription.setTrialEnd(request.getCurrentPeriodEnd());
+            }
         } else if (needsPeriodExtension(subscription)) {
             // Admin changed status to ACTIVE/TRIALING but did not supply a new period end.
             // Auto-extend so ensureSubscriptionUsable() won't immediately expire it.
@@ -250,12 +253,18 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Override
     @Transactional
     public void assertCanCreateBranch(Store store) {
+        if (isSystemAdmin()) {
+            return;
+        }
         ensureSubscriptionUsable(requireSubscription(store));
     }
 
     @Override
     @Transactional
     public void assertCanCreateEmployee(Store store) {
+        if (isSystemAdmin()) {
+            return;
+        }
         // Employee accounts are not limited by subscription plan. We still
         // require an active/trial subscription so blocked stores cannot write.
         ensureSubscriptionUsable(requireSubscription(store));
@@ -264,7 +273,19 @@ public class SubscriptionServiceImpl implements SubscriptionService {
     @Override
     @Transactional
     public void assertCanCreateProduct(Store store) {
+        if (isSystemAdmin()) {
+            return;
+        }
         ensureSubscriptionUsable(requireSubscription(store));
+    }
+
+    private boolean isSystemAdmin() {
+        try {
+            User actor = userService.getCurrentUser();
+            return actor != null && actor.getRole() == UserRole.ROLE_ADMIN;
+        } catch (UserException | RuntimeException exception) {
+            return false;
+        }
     }
 
     private void ensureSubscriptionUsable(StoreSubscription subscription) {
